@@ -7,7 +7,7 @@ from typing import Any
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, MANUFACTURER
+from .const import DOMAIN, MANUFACTURER, MAX_UNANSWERED_REQUESTS
 from .coordinator import Robot360Coordinator, RobotState
 
 
@@ -40,6 +40,8 @@ class Robot360Entity(CoordinatorEntity[Robot360Coordinator]):
     def available(self) -> bool:
         if not super().available or self._sn not in self.coordinator.robots:
             return False
+        if self.robot.unanswered >= MAX_UNANSWERED_REQUESTS:
+            return False  # the cloud says online, but the values are stale
         online = self.robot.info.get("online")
         return online is None or str(online) not in ("0", "false", "False")
 

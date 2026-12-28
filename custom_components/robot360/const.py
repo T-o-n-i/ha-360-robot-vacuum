@@ -13,7 +13,8 @@ CONF_TOKENS = "tokens"
 UPDATE_INTERVAL = timedelta(seconds=60)
 # Log in again before the app session (sid, roughly 12 h) runs out.
 SESSION_MAX_AGE = timedelta(hours=11)
-# Reconnect the push channel after this many accepted status requests without an answer.
+# A robot counts as unavailable after this many accepted status requests without an answer.
+# If no robot answers any more, the push channel is reconnected as well.
 MAX_UNANSWERED_REQUESTS = 5
 # Ask for fresh status this many seconds after a command.
 STATUS_DELAY_AFTER_COMMAND = 3

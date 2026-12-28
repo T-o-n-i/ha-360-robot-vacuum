@@ -246,3 +246,25 @@ async def test_silent_push_channel_is_reconnected(hass: HomeAssistant, cloud, pu
         await coordinator.async_refresh()
         on_message(PushMessage(sn="SN0000001", info_type="20001", task_id=None, data=dict(S6_STATUS), raw={}))
     push.return_value.reconnect.assert_called_once()
+
+
+async def test_one_silent_robot_is_unavailable(hass: HomeAssistant, cloud, push) -> None:
+    push.return_value.failures = 0
+    entry = MockConfigEntry(domain=DOMAIN, data=ENTRY_DATA, unique_id="12345")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    on_message = push.call_args.args[2]
+
+    def answer(sn: str) -> None:
+        on_message(PushMessage(sn=sn, info_type="20001", task_id=None, data=dict(S6_STATUS), raw={}))
+
+    for _ in range(MAX_UNANSWERED_REQUESTS * 2):
+        answer("SN0000001")
+        await entry.runtime_data.async_refresh()
+    assert hass.states.get("vacuum.erdgeschoss").state == "docked"
+    assert hass.states.get("vacuum.obergeschoss").state == "unavailable"
+    push.return_value.reconnect.assert_not_called()
+
+    answer("SN0000002")
+    assert hass.states.get("vacuum.obergeschoss").state == "docked"

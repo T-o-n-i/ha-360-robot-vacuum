@@ -163,6 +163,7 @@ class Robot360Coordinator(DataUpdateCoordinator[dict[str, RobotState]]):
                     robot.consumables_requested = now
                     await self.api.async_request_consumables(sn)
             except (Robot360Error, aiohttp.ClientError, TimeoutError) as err:
+                robot.unanswered = 0  # offline or cloud trouble, not a silent robot
                 _LOGGER.debug("Status request for %s failed: %s", sn, err)
 
         self._check_push_silence()
@@ -176,19 +177,18 @@ class Robot360Coordinator(DataUpdateCoordinator[dict[str, RobotState]]):
     # ------------------------------------------------------------------ push
 
     def _check_push_silence(self) -> None:
-        """Reconnect when robots accept requests but no answers arrive.
+        """Reconnect when no robot answers any more.
 
-        The socket can stay open in that state, and then the read timeout of the
-        push client never notices.
+        One silent robot is a problem of that robot; reconnecting would only
+        disturb the others. If all are silent the channel itself may be dead: the
+        socket can stay open, and then the read timeout never notices.
         """
-        if self.push is None or all(
-            robot.unanswered < MAX_UNANSWERED_REQUESTS for robot in self.robots.values()
-        ):
+        waiting = [r.unanswered for r in self.robots.values() if r.unanswered]
+        if self.push is None or not waiting:
             return
-        _LOGGER.warning("No answers on the 360 push channel, reconnecting")
-        for robot in self.robots.values():
-            robot.unanswered = 0
-        self.push.reconnect()
+        if min(waiting) % MAX_UNANSWERED_REQUESTS == 0:
+            _LOGGER.warning("No answers on the 360 push channel, reconnecting")
+            self.push.reconnect()
 
     @callback
     def _handle_push(self, msg: PushMessage) -> None:
