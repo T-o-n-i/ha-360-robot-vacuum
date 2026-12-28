@@ -1,1 +1,3 @@
 pytest-homeassistant-custom-component
+# habluetooth 10 dropped habluetooth.util.recover_adapter, which the plugin (0.13.375) still patches.
+habluetooth<10

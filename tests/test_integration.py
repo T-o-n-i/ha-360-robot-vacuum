@@ -11,7 +11,7 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
-from custom_components.robot360.const import DOMAIN
+from custom_components.robot360.const import DOMAIN, MAX_UNANSWERED_REQUESTS
 from custom_components.robot360.lib360 import (
     Captcha,
     PushMessage,
@@ -225,3 +225,24 @@ async def test_expired_tokens_fall_back_to_password(hass: HomeAssistant, cloud, 
     await hass.async_block_till_done()
     assert cloud.password_logins == 1
     assert entry.data["tokens"] == {"q": "q", "t": "t", "qid": "12345"}
+
+
+async def test_silent_push_channel_is_reconnected(hass: HomeAssistant, cloud, push) -> None:
+    cloud.get_devices.return_value = DEVICES[:1]
+    push.return_value.failures = 0
+    entry = MockConfigEntry(domain=DOMAIN, data=ENTRY_DATA, unique_id="12345")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    coordinator = entry.runtime_data
+    for _ in range(MAX_UNANSWERED_REQUESTS - 2):
+        await coordinator.async_refresh()
+    push.return_value.reconnect.assert_not_called()
+    await coordinator.async_refresh()
+    push.return_value.reconnect.assert_called_once()
+
+    # An answer resets the counter.
+    on_message = push.call_args.args[2]
+    for _ in range(MAX_UNANSWERED_REQUESTS * 2):
+        await coordinator.async_refresh()
+        on_message(PushMessage(sn="SN0000001", info_type="20001", task_id=None, data=dict(S6_STATUS), raw={}))
+    push.return_value.reconnect.assert_called_once()

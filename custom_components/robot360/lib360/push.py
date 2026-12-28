@@ -180,6 +180,10 @@ class PushClient:
         if (sid, push_key) == (self._sid, self._push_key):
             return
         self._sid, self._push_key = sid, push_key
+        self.reconnect()
+
+    def reconnect(self) -> None:
+        """Drop the current connection; the run loop opens a new one."""
         if self._writer is not None:
             self._writer.close()
 

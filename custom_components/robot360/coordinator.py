@@ -23,6 +23,7 @@ from .const import (
     CONSUMABLES_INTERVAL,
     DOMAIN,
     INFO_CONSUMABLES,
+    MAX_UNANSWERED_REQUESTS,
     NON_STATUS_INFO_TYPES,
     SESSION_MAX_AGE,
     STATUS_DELAY_AFTER_COMMAND,
@@ -49,6 +50,7 @@ class RobotState:
     consumables: dict[str, Any] = field(default_factory=dict)
     last_status: Any = None  # datetime of the last status push
     consumables_requested: float = 0.0
+    unanswered: int = 0  # accepted status requests since the last push message
     messages: deque = field(default_factory=lambda: deque(maxlen=15))
 
     @property
@@ -156,11 +158,14 @@ class Robot360Coordinator(DataUpdateCoordinator[dict[str, RobotState]]):
         for sn, robot in self.robots.items():
             try:
                 await self.api.async_request_status(sn)
+                robot.unanswered += 1
                 if now - robot.consumables_requested > CONSUMABLES_INTERVAL.total_seconds():
                     robot.consumables_requested = now
                     await self.api.async_request_consumables(sn)
             except (Robot360Error, aiohttp.ClientError, TimeoutError) as err:
                 _LOGGER.debug("Status request for %s failed: %s", sn, err)
+
+        self._check_push_silence()
 
         # api may have logged in again on its own (errno 102/103).
         self._sync_push()
@@ -170,12 +175,28 @@ class Robot360Coordinator(DataUpdateCoordinator[dict[str, RobotState]]):
 
     # ------------------------------------------------------------------ push
 
+    def _check_push_silence(self) -> None:
+        """Reconnect when robots accept requests but no answers arrive.
+
+        The socket can stay open in that state, and then the read timeout of the
+        push client never notices.
+        """
+        if self.push is None or all(
+            robot.unanswered < MAX_UNANSWERED_REQUESTS for robot in self.robots.values()
+        ):
+            return
+        _LOGGER.warning("No answers on the 360 push channel, reconnecting")
+        for robot in self.robots.values():
+            robot.unanswered = 0
+        self.push.reconnect()
+
     @callback
     def _handle_push(self, msg: PushMessage) -> None:
         robot = self.robots.get(msg.sn)
         if robot is None:
             _LOGGER.debug("Push for unknown robot %s", msg.sn)
             return
+        robot.unanswered = 0
         robot.messages.append(
             {"time": dt_util.utcnow().isoformat(), "infoType": msg.info_type, "data": msg.data}
         )
